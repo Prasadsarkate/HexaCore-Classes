@@ -1683,15 +1683,3 @@ export async function freeEnrollWithCoupon(data: {
         body: JSON.stringify(data)
     });
 }
-
-// ═══════════════════════════════════════════════════════════════
-//  DISCOUNT CODE VALIDATION — Public-facing
-// ═══════════════════════════════════════════════════════════════
-
-export async function validateDiscountCode(code: string, courseId?: string, amount?: number): Promise<any> {
-    return fetchAPI<any>('/public/discount-codes/validate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, course_id: courseId, amount: amount?.toString() })
-    });
-}

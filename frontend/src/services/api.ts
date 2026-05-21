@@ -1568,3 +1568,130 @@ export async function deleteProject(id: string, token: string): Promise<void> {
         headers: { 'Authorization': `Bearer ${token}` }
     });
 }
+
+// ═══════════════════════════════════════════════════════════════
+//  SUPER ADMIN — Course Lock Management
+// ═══════════════════════════════════════════════════════════════
+
+export async function getSuperAdminCourses(): Promise<any[]> {
+    return fetchAPI<any[]>('/super-admin/courses');
+}
+
+export async function lockCourse(courseId: string, lockedBy: string): Promise<any> {
+    return fetchAPI<any>(`/super-admin/courses/${courseId}/lock`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ locked_by: lockedBy })
+    });
+}
+
+export async function unlockCourse(courseId: string): Promise<any> {
+    return fetchAPI<any>(`/super-admin/courses/${courseId}/unlock`, {
+        method: 'PUT'
+    });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  SUPER ADMIN — Payment Management
+// ═══════════════════════════════════════════════════════════════
+
+export async function getSuperAdminPayments(status?: string): Promise<any[]> {
+    const url = status ? `/super-admin/payments?status=${status}` : '/super-admin/payments';
+    return fetchAPI<any[]>(url);
+}
+
+export async function approvePayment(paymentId: string, verifiedBy: string): Promise<any> {
+    return fetchAPI<any>(`/super-admin/payments/${paymentId}/approve`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ verified_by: verifiedBy })
+    });
+}
+
+export async function rejectPayment(paymentId: string, verifiedBy: string, reason: string): Promise<any> {
+    return fetchAPI<any>(`/super-admin/payments/${paymentId}/reject`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ verified_by: verifiedBy, reason })
+    });
+}
+
+export async function getPaymentAnalytics(): Promise<any> {
+    return fetchAPI<any>('/super-admin/payments/analytics');
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  SUPER ADMIN — Coupon Management
+// ═══════════════════════════════════════════════════════════════
+
+export async function getSuperAdminCoupons(): Promise<any[]> {
+    return fetchAPI<any[]>('/super-admin/coupons');
+}
+
+export async function createCoupon(data: {
+    code: string;
+    discount_type: 'PERCENTAGE' | 'FIXED';
+    discount_value: number;
+    max_uses?: number;
+    min_purchase_amount?: number;
+    valid_from?: string;
+    valid_until?: string;
+    is_active?: boolean;
+    applicable_course_id?: string | null;
+    description?: string;
+}): Promise<any> {
+    return fetchAPI<any>('/super-admin/coupons', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+    });
+}
+
+export async function updateCoupon(couponId: string, data: any): Promise<any> {
+    return fetchAPI<any>(`/super-admin/coupons/${couponId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+    });
+}
+
+export async function deleteCoupon(couponId: string): Promise<any> {
+    return fetchAPI<any>(`/super-admin/coupons/${couponId}`, {
+        method: 'DELETE'
+    });
+}
+
+export async function toggleCoupon(couponId: string): Promise<any> {
+    return fetchAPI<any>(`/super-admin/coupons/${couponId}/toggle`, {
+        method: 'PUT'
+    });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  FREE ENROLLMENT (100% Coupon) — Public-facing
+// ═══════════════════════════════════════════════════════════════
+
+export async function freeEnrollWithCoupon(data: {
+    user_id: string;
+    entity_id: string;
+    entity_type: string;
+    discount_code: string;
+}): Promise<any> {
+    return fetchAPI<any>('/payments/razorpay/free-enroll', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+    });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  DISCOUNT CODE VALIDATION — Public-facing
+// ═══════════════════════════════════════════════════════════════
+
+export async function validateDiscountCode(code: string, courseId?: string, amount?: number): Promise<any> {
+    return fetchAPI<any>('/public/discount-codes/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, course_id: courseId, amount: amount?.toString() })
+    });
+}

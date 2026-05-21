@@ -36,6 +36,11 @@ public class PlaylistServiceImpl implements PlaylistService {
             return;
         }
         if (actor.getRole() == User.Role.admin) {
+            // ── Lock check: admin cannot modify locked courses ──
+            if (Boolean.TRUE.equals(playlist.getIsLocked())) {
+                throw new AccessDeniedException(
+                    "This course is locked by Super Admin and cannot be modified. Contact Super Admin to unlock.");
+            }
             if (playlist.getOwner() == null) {
                 throw new AccessDeniedException("Only Super Admin can manage platform-owned playlists.");
             }

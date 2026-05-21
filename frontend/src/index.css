@@ -1,0 +1,292 @@
+/* stylelint-disable */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ──────────────────────────────────────────────────────────────────────────────
+   HexaCore Classes — Design System v2 (Startup Edition)
+   Primary: Indigo-Blue  |  Accent: Electric Violet  |  Warm neutrals
+   All colors MUST be HSL.
+   ────────────────────────────────────────────────────────────────────────────── */
+
+@layer base {
+  :root {
+    --radius: 1.25rem;
+
+    /* Core Palette — Light */
+    --background: 220 20% 97%;
+    --foreground: 225 25% 12%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 225 25% 12%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 225 25% 12%;
+
+    /* Primary: Vivid Indigo-Blue */
+    --primary: 240 65% 50%;
+    --primary-foreground: 0 0% 100%;
+
+    /* Secondary: Soft Lavender */
+    --secondary: 250 40% 95%;
+    --secondary-foreground: 240 55% 40%;
+
+    --muted: 225 20% 92%;
+    --muted-foreground: 225 12% 50%;
+
+    /* Accent: Electric Violet */
+    --accent: 265 85% 65%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 225 15% 90%;
+    --input: 225 15% 90%;
+    --ring: 240 65% 50%;
+
+    --chart-1: 240 70% 55%;
+    --chart-2: 195 65% 50%;
+    --chart-3: 265 60% 60%;
+    --chart-4: 160 55% 45%;
+    --chart-5: 30 90% 55%;
+
+    /* Semantic */
+    --success: 160 65% 45%;
+    --warning: 38 92% 50%;
+    --info: 210 80% 55%;
+  }
+
+  .dark {
+    --background: 225 30% 8%;
+    --foreground: 0 0% 95%;
+
+    --card: 225 25% 11%;
+    --card-foreground: 0 0% 95%;
+
+    --popover: 225 25% 11%;
+    --popover-foreground: 0 0% 95%;
+
+    --primary: 240 70% 65%;
+    --primary-foreground: 225 30% 8%;
+
+    --secondary: 250 25% 18%;
+    --secondary-foreground: 0 0% 90%;
+
+    --muted: 225 20% 16%;
+    --muted-foreground: 225 10% 60%;
+
+    --accent: 265 80% 70%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 62% 50%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 225 20% 18%;
+    --input: 225 20% 18%;
+    --ring: 240 70% 65%;
+
+    --chart-1: 240 70% 65%;
+    --chart-2: 195 65% 60%;
+    --chart-3: 265 60% 70%;
+    --chart-4: 160 55% 55%;
+    --chart-5: 30 90% 60%;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+@layer components {
+  /* ── Mobile safe area for notch devices ── */
+  .mobile-safe-area {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* ── Glassmorphism effects ── */
+  .glass-card {
+    background: rgba(255, 255, 255, 0.65);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+  }
+
+  .glass-card-dark {
+    background: rgba(15, 20, 40, 0.65);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  /* ── Gradient text ── */
+  .gradient-text {
+    background: linear-gradient(135deg, hsl(240 65% 50%), hsl(265 85% 65%));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .gradient-text-warm {
+    background: linear-gradient(135deg, hsl(30 90% 55%), hsl(350 80% 60%));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  /* ── Glow effects ── */
+  .glow-card {
+    transition: box-shadow 0.4s ease;
+  }
+  .glow-card:hover {
+    box-shadow:
+      0 0 20px rgba(99, 102, 241, 0.15),
+      0 8px 32px rgba(99, 102, 241, 0.1);
+  }
+
+  .glow-primary {
+    box-shadow:
+      0 0 20px rgba(99, 102, 241, 0.25),
+      0 4px 16px rgba(99, 102, 241, 0.15);
+  }
+
+  .glow-accent {
+    box-shadow:
+      0 0 20px rgba(167, 85, 247, 0.25),
+      0 4px 16px rgba(167, 85, 247, 0.15);
+  }
+
+  /* ── Course type badges ── */
+  .badge-free {
+    background: linear-gradient(135deg, hsl(160 65% 45%), hsl(140 60% 40%));
+    color: white;
+    font-weight: 800;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    padding: 2px 10px;
+    border-radius: 9999px;
+  }
+
+  .badge-paid {
+    background: linear-gradient(135deg, hsl(240 65% 50%), hsl(265 85% 65%));
+    color: white;
+    font-weight: 800;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    padding: 2px 10px;
+    border-radius: 9999px;
+  }
+
+  .badge-internship {
+    background: linear-gradient(135deg, hsl(30 90% 55%), hsl(350 80% 55%));
+    color: white;
+    font-weight: 800;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    padding: 2px 10px;
+    border-radius: 9999px;
+  }
+
+  /* ── Smooth scrolling ── */
+  .smooth-scroll {
+    scroll-behavior: smooth;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* ── Hide scrollbar but keep functionality ── */
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* ── Hide Google Drive pop-out button ── */
+  iframe[src*="drive.google.com"] {
+    pointer-events: auto;
+  }
+
+  /* ── Prevent iframe from showing external link buttons ── */
+  .video-player-container {
+    position: relative;
+  }
+
+  /* ── Block the top-right corner where Google Drive pop-out button appears ── */
+  .video-player-container::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 80px;
+    height: 80px;
+    background: transparent;
+    pointer-events: auto;
+    z-index: 10;
+    cursor: default;
+  }
+
+  /* ── Additional overlay for Google Drive videos specifically ── */
+  .video-player-container::before {
+    content: '';
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 50px;
+    height: 50px;
+    background: transparent;
+    pointer-events: auto;
+    z-index: 11;
+    cursor: default;
+  }
+
+  /* ── Custom scrollbar for containers ── */
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 5px;
+  }
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: hsl(240 65% 50% / 0.15);
+    border-radius: 10px;
+  }
+  .dark .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: hsl(240 70% 65% / 0.2);
+  }
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: hsl(240 65% 50% / 0.3);
+  }
+  .dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: hsl(240 70% 65% / 0.35);
+  }
+
+  /* ── Section divider ── */
+  .section-divider {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, hsl(240 65% 50% / 0.15), transparent);
+  }
+}
+
+@layer utilities {
+  /* Animated gradient background for hero-like sections */
+  .animated-gradient-bg {
+    background: linear-gradient(-45deg, hsl(240 65% 50%), hsl(265 85% 65%), hsl(210 80% 55%), hsl(240 70% 55%));
+    background-size: 400% 400%;
+    animation: gradient-shift 12s ease infinite;
+  }
+}

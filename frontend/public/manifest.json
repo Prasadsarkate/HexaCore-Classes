@@ -1,0 +1,16 @@
+{
+  "name": "HexaCore Classes",
+  "short_name": "HexaCore",
+  "description": "Premium EdTech platform for dedicated learners.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0F172A",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "any",
+      "type": "image/png"
+    }
+  ]
+}

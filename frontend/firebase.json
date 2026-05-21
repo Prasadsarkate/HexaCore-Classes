@@ -1,0 +1,71 @@
+{
+  "hosting": {
+    "public": "out",
+    "cleanUrls": true,
+    "trailingSlash": false,
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "/admin/playlists/*/videos",
+        "destination": "/admin/playlists/id/videos.html"
+      },
+      {
+        "source": "/articles/*",
+        "destination": "/articles/id.html"
+      },
+      {
+        "source": "/pdf/*",
+        "destination": "/pdf/id.html"
+      },
+      {
+        "source": "/playlist/*",
+        "destination": "/playlist/id.html"
+      },
+      {
+        "source": "/practice/*",
+        "destination": "/practice/id.html"
+      },
+      {
+        "source": "/video/*",
+        "destination": "/video/id.html"
+      },
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ],
+    "headers": [
+      {
+        "source": "_next/static/**/*",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=31536000, immutable"
+          }
+        ]
+      },
+      {
+        "source": "**/*.@(js|css|png|jpg|jpeg|gif|svg|ico|woff|woff2)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=31536000, immutable"
+          }
+        ]
+      },
+      {
+        "source": "**/*.@(html)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=0, must-revalidate"
+          }
+        ]
+      }
+    ]
+  }
+}

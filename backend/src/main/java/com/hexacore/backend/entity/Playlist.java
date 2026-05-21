@@ -122,6 +122,20 @@ public class Playlist {
         this.hasCertificate = hasCertificate;
     }
 
+    // ── Course Locking (Super Admin only) ──────────────────────────
+
+    @com.fasterxml.jackson.annotation.JsonProperty("is_locked")
+    @Column(name = "is_locked", columnDefinition = "BOOLEAN DEFAULT FALSE")
+    private Boolean isLocked = false;
+
+    @com.fasterxml.jackson.annotation.JsonProperty("locked_by")
+    @Column(name = "locked_by", columnDefinition = "CHAR(36)")
+    private String lockedBy;
+
+    @com.fasterxml.jackson.annotation.JsonProperty("locked_at")
+    @Column(name = "locked_at")
+    private LocalDateTime lockedAt;
+
     @com.fasterxml.jackson.annotation.JsonProperty("created_at")
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

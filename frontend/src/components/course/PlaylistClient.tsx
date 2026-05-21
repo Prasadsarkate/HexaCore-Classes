@@ -2,11 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import Script from 'next/script';
 import { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { 
     getAssetUrl, getPlaylistProgress, updateVideoProgress, 
-    checkBookmark, createBookmark, removeBookmark, sendOtp, getMyCertificates, claimCertificate
+    checkBookmark, createBookmark, removeBookmark, sendOtp, getMyCertificates, claimCertificate,
+    validateDiscountCode, freeEnrollWithCoupon, createRazorpayOrder, verifyRazorpayPayment, getRazorpayStatus
 } from '@/services/api';
 import type { Playlist, Video, VideoProgress, PDF, Subject } from '@/types/types';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -18,8 +20,10 @@ import { Card, CardContent } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import {
-    ArrowLeft, ArrowRight, PlayCircle, CheckCircle, FileText, User, Share2, Heart, Award, ShieldCheck, Globe, Star, Info, Languages, Calendar, Loader2
+    ArrowLeft, ArrowRight, PlayCircle, CheckCircle, FileText, User, Share2, Heart, Award, ShieldCheck, Globe, Star, Info, Languages, Calendar, Loader2,
+    Tag, CreditCard, Upload, IndianRupee, Sparkles, X
 } from 'lucide-react';
+import { Input } from '@/components/ui/input';
 import { useEffect } from "react";
 
 interface PlaylistClientProps {
@@ -46,6 +50,16 @@ export default function PlaylistClient({ playlist, videos, pdfs, subjects, initi
     const [otpSent, setOtpSent] = useState(false);
     const [userCertificates, setUserCertificates] = useState<any[]>([]);
     const [isClaiming, setIsClaiming] = useState(false);
+
+    // ── Coupon & Payment State ──
+    const [couponCode, setCouponCode] = useState('');
+    const [couponResult, setCouponResult] = useState<any>(null);
+    const [isCouponLoading, setIsCouponLoading] = useState(false);
+    const [couponError, setCouponError] = useState('');
+    const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+    const [paymentStep, setPaymentStep] = useState<'choose' | 'manual' | 'processing'>('choose');
+    const [manualScreenshot, setManualScreenshot] = useState<File | null>(null);
+    const [isProcessingPayment, setIsProcessingPayment] = useState(false);
 
     // Sync state if playlist updates
     useEffect(() => {
@@ -185,6 +199,119 @@ export default function PlaylistClient({ playlist, videos, pdfs, subjects, initi
     };
 
 
+    // ── Coupon Handling ──
+    const isPaidCourse = playlist.course_type === 'paid' && playlist.price && playlist.price > 0;
+    const finalPrice = couponResult?.valid ? couponResult.final_amount : (playlist.price || 0);
+    const isFreeWithCoupon = couponResult?.valid && couponResult.final_amount === 0;
+
+    const handleApplyCoupon = async () => {
+        if (!couponCode.trim()) return;
+        setIsCouponLoading(true);
+        setCouponError('');
+        setCouponResult(null);
+        try {
+            const result = await validateDiscountCode(couponCode.trim(), playlist.id, playlist.price || 0);
+            if (result.valid) {
+                setCouponResult(result);
+            } else {
+                setCouponError(result.error || 'Invalid coupon code');
+            }
+        } catch (e: any) {
+            setCouponError(e.message || 'Failed to validate coupon');
+        } finally {
+            setIsCouponLoading(false);
+        }
+    };
+
+    const handleRemoveCoupon = () => {
+        setCouponCode('');
+        setCouponResult(null);
+        setCouponError('');
+    };
+
+    const handleFreeEnroll = async () => {
+        if (!user) { navigate.push('/login'); return; }
+        setIsProcessingPayment(true);
+        try {
+            await freeEnrollWithCoupon({
+                user_id: user.id,
+                entity_id: playlist.id,
+                entity_type: 'COURSE',
+                discount_code: couponCode.trim(),
+            });
+            toast({ title: '🎉 Enrolled for FREE!', description: `Coupon ${couponCode} applied successfully!` });
+            setIsPaymentModalOpen(false);
+            handleRemoveCoupon();
+            // Start enrollment
+            if (videos[0]) {
+                await updateVideoProgress(user.id, videos[0].id, playlist.id, 0, false);
+                handleVideoClick(videos[0].id);
+            }
+        } catch (e: any) {
+            toast({ title: 'Error', description: e.message || 'Failed to enroll', variant: 'destructive' });
+        } finally {
+            setIsProcessingPayment(false);
+        }
+    };
+
+    const handleRazorpayPayment = async () => {
+        if (!user) { navigate.push('/login'); return; }
+        setIsProcessingPayment(true);
+        try {
+            const statusRes = await getRazorpayStatus();
+            if (!statusRes.configured) {
+                toast({ title: 'Payment Unavailable', description: 'Online payment is not configured yet.', variant: 'destructive' });
+                return;
+            }
+
+            const orderData = await createRazorpayOrder({
+                user_id: user.id,
+                user_name: profile?.full_name || profile?.username || '',
+                user_email: profile?.email || '',
+                entity_id: playlist.id,
+                entity_name: playlist.title,
+                amount: finalPrice.toString(),
+                discount_code: couponResult?.valid ? couponCode : undefined,
+                entity_type: 'COURSE',
+            });
+
+            const options = {
+                key: orderData.key_id,
+                amount: orderData.amount,
+                currency: orderData.currency || 'INR',
+                name: 'HexaCore Classes',
+                description: `Purchase: ${playlist.title}`,
+                order_id: orderData.order_id,
+                handler: async (response: any) => {
+                    try {
+                        await verifyRazorpayPayment({
+                            razorpay_order_id: response.razorpay_order_id,
+                            razorpay_payment_id: response.razorpay_payment_id,
+                            razorpay_signature: response.razorpay_signature,
+                        });
+                        toast({ title: '✅ Payment Successful!', description: 'You can now access the course.' });
+                        setIsPaymentModalOpen(false);
+                        if (videos[0]) {
+                            await updateVideoProgress(user!.id, videos[0].id, playlist.id, 0, false);
+                            handleVideoClick(videos[0].id);
+                        }
+                    } catch (err: any) {
+                        toast({ title: 'Verification Failed', description: err.message, variant: 'destructive' });
+                    }
+                },
+                prefill: { name: profile?.full_name || '', email: profile?.email || '' },
+                theme: { color: '#6366f1' },
+            };
+
+            const rzp = new (window as any).Razorpay(options);
+            rzp.open();
+        } catch (e: any) {
+            toast({ title: 'Payment Error', description: e.message || 'Something went wrong', variant: 'destructive' });
+        } finally {
+            setIsProcessingPayment(false);
+        }
+    };
+
     const handleEnroll = async () => {
         if (!playlist.id || !videos[0]?.id) return;
 
@@ -195,6 +322,13 @@ export default function PlaylistClient({ playlist, videos, pdfs, subjects, initi
 
         if (progress.length > 0) {
             handleVideoClick(videos[0].id);
+            return;
+        }
+
+        // If paid course → open payment modal
+        if (isPaidCourse) {
+            setPaymentStep('choose');
+            setIsPaymentModalOpen(true);
             return;
         }
 
@@ -260,6 +394,7 @@ export default function PlaylistClient({ playlist, videos, pdfs, subjects, initi
 
     return (
         <div className="pb-24">
+            {isPaidCourse && <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="lazyOnload" />}
             <section className="bg-gradient-to-br from-slate-950 via-[#0a0f1c] to-slate-900 -mx-4 sm:-mx-6 lg:-mx-8 px-6 sm:px-8 py-12 lg:py-16 text-white border-b border-slate-800/80 relative overflow-hidden">
                 <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-primary/15 rounded-full blur-[120px] -translate-y-1/2 translate-x-1/4" />
                 <div className="absolute top-0 left-0 w-[500px] h-[500px] bg-indigo-500/15 rounded-full blur-[140px] -translate-y-1/3 -translate-x-1/4" />
@@ -340,16 +475,68 @@ export default function PlaylistClient({ playlist, videos, pdfs, subjects, initi
                             <Badge className="absolute top-4 right-4 bg-white/90 backdrop-blur text-slate-900 font-extrabold shadow-sm">Preview Course</Badge>
                         </div>
                         <CardContent className="p-6 space-y-6">
-                            <div className="flex items-center gap-4">
-                                <Badge className="bg-primary/10 text-primary border-primary/20 h-10 px-6 rounded-2xl text-lg font-black uppercase tracking-tighter shadow-sm">
-                                    {(playlist.price === 0 || !playlist.price) ? 'Free Course' : `₹${playlist.price}`}
-                                </Badge>
+                            {/* ── Price + Coupon Section ── */}
+                            <div className="space-y-3">
+                                <div className="flex items-center gap-3 flex-wrap">
+                                    <Badge className="bg-primary/10 text-primary border-primary/20 h-10 px-6 rounded-2xl text-lg font-black uppercase tracking-tighter shadow-sm">
+                                        {(playlist.price === 0 || !playlist.price) ? 'Free Course' : `₹${playlist.price}`}
+                                    </Badge>
+                                    {couponResult?.valid && (
+                                        <Badge className="bg-emerald-50 text-emerald-600 border-emerald-200 h-10 px-4 rounded-2xl text-lg font-black shadow-sm">
+                                            → ₹{couponResult.final_amount}
+                                        </Badge>
+                                    )}
+                                </div>
+
+                                {/* Coupon Input (only for paid courses) */}
+                                {isPaidCourse && progress.length === 0 && (
+                                    <div className="space-y-2">
+                                        <div className="flex gap-2">
+                                            <div className="relative flex-1">
+                                                <Tag className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                                                <Input
+                                                    placeholder="Enter coupon code"
+                                                    value={couponCode}
+                                                    onChange={e => setCouponCode(e.target.value.toUpperCase())}
+                                                    className="pl-9 h-11 rounded-xl border-slate-200 text-sm font-bold tracking-wider"
+                                                    disabled={!!couponResult?.valid}
+                                                />
+                                            </div>
+                                            {couponResult?.valid ? (
+                                                <Button onClick={handleRemoveCoupon} variant="outline" className="h-11 rounded-xl px-3 border-red-200 text-red-500 hover:bg-red-50">
+                                                    <X size={16} />
+                                                </Button>
+                                            ) : (
+                                                <Button onClick={handleApplyCoupon} disabled={isCouponLoading || !couponCode.trim()}
+                                                    className="h-11 rounded-xl px-5 font-bold text-sm">
+                                                    {isCouponLoading ? <Loader2 size={14} className="animate-spin" /> : 'Apply'}
+                                                </Button>
+                                            )}
+                                        </div>
+                                        {couponError && <p className="text-xs text-red-500 font-semibold ml-1">{couponError}</p>}
+                                        {couponResult?.valid && (
+                                            <div className="flex items-center gap-2 text-xs font-bold bg-emerald-50 text-emerald-600 border border-emerald-200 rounded-xl p-2.5">
+                                                <Sparkles size={14} />
+                                                {couponResult.discount_type === 'PERCENTAGE' ? `${couponResult.discount_value}% OFF` : `₹${couponResult.discount_amount} OFF`}
+                                                {isFreeWithCoupon && <span className="ml-1 text-amber-600 font-black">— 100% FREE!</span>}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
                             </div>
 
                             <div className="space-y-3 pt-2">
-                                <Button onClick={handleEnroll} disabled={isEnrolling} className="w-full h-14 rounded-2xl text-base font-bold shadow-xl shadow-primary/20 hover:shadow-primary/40 transition-all flex items-center justify-center gap-2">
-                                    {isEnrolling ? <><Loader2 size={18} className="animate-spin" /> Enrolling...</> : progress.length > 0 ? <><ArrowRight size={18} /> Continue Learning</> : <><PlayCircle size={18} /> Enroll Course</>}
-                                </Button>
+                                {/* Free Enroll Button (when 100% coupon applied) */}
+                                {isPaidCourse && isFreeWithCoupon && progress.length === 0 ? (
+                                    <Button onClick={handleFreeEnroll} disabled={isProcessingPayment}
+                                        className="w-full h-14 rounded-2xl text-base font-bold bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white shadow-xl shadow-emerald-500/20 transition-all flex items-center justify-center gap-2">
+                                        {isProcessingPayment ? <><Loader2 size={18} className="animate-spin" /> Enrolling...</> : <><Sparkles size={18} /> Enroll for FREE</>}
+                                    </Button>
+                                ) : (
+                                    <Button onClick={handleEnroll} disabled={isEnrolling} className="w-full h-14 rounded-2xl text-base font-bold shadow-xl shadow-primary/20 hover:shadow-primary/40 transition-all flex items-center justify-center gap-2">
+                                        {isEnrolling ? <><Loader2 size={18} className="animate-spin" /> Enrolling...</> : progress.length > 0 ? <><ArrowRight size={18} /> Continue Learning</> : isPaidCourse ? <><CreditCard size={18} /> Buy Now — ₹{finalPrice}</> : <><PlayCircle size={18} /> Enroll Course</>}
+                                    </Button>
+                                )}
 
                                 {progressPercentage === 100 && playlist.has_certificate && (
                                      <Button 
@@ -603,6 +790,90 @@ export default function PlaylistClient({ playlist, videos, pdfs, subjects, initi
                                     onClick={() => setOtpSent(false)}
                                 >
                                     Back
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+                </DialogContent>
+            </Dialog>
+
+            {/* ═══ PAYMENT METHOD MODAL ═══ */}
+            <Dialog open={isPaymentModalOpen} onOpenChange={setIsPaymentModalOpen}>
+                <DialogContent className="rounded-[2rem] bg-slate-900 border border-slate-800 text-white max-w-md p-6 overflow-hidden">
+                    <div className="absolute top-0 right-0 w-32 h-32 bg-primary/10 rounded-full blur-2xl -translate-y-1/2 translate-x-1/2 -z-10" />
+
+                    {paymentStep === 'choose' && (
+                        <div className="flex flex-col items-center text-center space-y-4 pt-2">
+                            <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center text-primary border border-primary/20">
+                                <CreditCard size={28} />
+                            </div>
+                            <div className="space-y-1">
+                                <DialogTitle className="text-xl font-black tracking-tight text-white">Choose Payment Method</DialogTitle>
+                                <p className="text-xs text-slate-400 font-medium">
+                                    Pay <span className="text-white font-bold">₹{finalPrice}</span> for <span className="text-primary font-bold">{playlist.title}</span>
+                                </p>
+                                {couponResult?.valid && (
+                                    <p className="text-[10px] text-emerald-400 font-bold">Coupon {couponCode} applied — {couponResult.discount_type === 'PERCENTAGE' ? `${couponResult.discount_value}% OFF` : `₹${couponResult.discount_amount} OFF`}</p>
+                                )}
+                            </div>
+
+                            <div className="w-full space-y-3 pt-2">
+                                <Button onClick={handleRazorpayPayment} disabled={isProcessingPayment}
+                                    className="w-full h-14 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold flex items-center justify-center gap-3 shadow-lg shadow-blue-500/20 transition-all">
+                                    {isProcessingPayment ? <Loader2 size={18} className="animate-spin" /> : <IndianRupee size={18} />}
+                                    Pay Online (Razorpay)
+                                </Button>
+
+                                <Button onClick={() => setPaymentStep('manual')}
+                                    className="w-full h-14 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold flex items-center justify-center gap-3 transition-all">
+                                    <Upload size={18} />
+                                    Manual Payment (Screenshot)
+                                </Button>
+
+                                <Button variant="ghost" onClick={() => setIsPaymentModalOpen(false)}
+                                    className="w-full h-11 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/50 font-bold text-xs">
+                                    Cancel
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+
+                    {paymentStep === 'manual' && (
+                        <div className="flex flex-col items-center text-center space-y-4 pt-2">
+                            <div className="w-14 h-14 bg-amber-500/10 rounded-2xl flex items-center justify-center text-amber-400 border border-amber-500/20">
+                                <Upload size={28} />
+                            </div>
+                            <div className="space-y-1">
+                                <DialogTitle className="text-xl font-black tracking-tight text-white">Manual Payment</DialogTitle>
+                                <p className="text-xs text-slate-400 font-medium">
+                                    Transfer <span className="text-white font-bold">₹{finalPrice}</span> via UPI/Bank and upload screenshot
+                                </p>
+                            </div>
+
+                            <div className="w-full bg-slate-800/50 border border-slate-700 rounded-xl p-4 text-left space-y-2">
+                                <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Payment Details</p>
+                                <p className="text-sm text-white font-bold">UPI: hexacore@upi</p>
+                                <p className="text-[10px] text-slate-400">Or contact admin for bank details</p>
+                            </div>
+
+                            <div className="w-full text-left space-y-2">
+                                <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 ml-1">Upload Screenshot</label>
+                                <input type="file" accept="image/*" onChange={e => setManualScreenshot(e.target.files?.[0] || null)}
+                                    className="w-full text-sm text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:bg-primary file:text-white file:font-bold file:text-xs cursor-pointer" />
+                                {manualScreenshot && <p className="text-xs text-emerald-400 font-bold">✓ {manualScreenshot.name}</p>}
+                            </div>
+
+                            <div className="w-full space-y-2 pt-2">
+                                <Button disabled={!manualScreenshot} onClick={() => {
+                                    toast({ title: '📋 Payment Submitted', description: 'Your payment is under review. You will get access once verified by admin.' });
+                                    setIsPaymentModalOpen(false);
+                                }}
+                                    className="w-full h-12 rounded-xl bg-primary font-bold">
+                                    Submit for Verification
+                                </Button>
+                                <Button variant="ghost" onClick={() => setPaymentStep('choose')}
+                                    className="w-full h-11 rounded-xl text-slate-400 hover:text-white font-bold text-xs">
+                                    ← Back
                                 </Button>
                             </div>
                         </div>

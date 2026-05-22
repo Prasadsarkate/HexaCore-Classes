@@ -2,8 +2,12 @@ package com.hexacore.backend.service;
 
 import com.hexacore.backend.entity.Payment;
 import com.hexacore.backend.entity.PaymentConfig;
+import com.hexacore.backend.entity.Playlist;
+import com.hexacore.backend.entity.SubjectEnrollment;
 import com.hexacore.backend.repository.PaymentRepository;
 import com.hexacore.backend.repository.PaymentConfigRepository;
+import com.hexacore.backend.repository.PlaylistRepository;
+import com.hexacore.backend.repository.SubjectEnrollmentRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -19,6 +23,9 @@ public class PaymentService {
 
     private final PaymentRepository paymentRepository;
     private final PaymentConfigRepository paymentConfigRepository;
+    private final SubjectEnrollmentRepository subjectEnrollmentRepository;
+    private final InternshipService internshipService;
+    private final PlaylistRepository playlistRepository;
 
     // ─── Payment Config (QR/UPI per course) ────────────────────
 
@@ -85,6 +92,39 @@ public class PaymentService {
 
         if (approved) {
             payment.setStatus(Payment.PaymentStatus.VERIFIED);
+            // Auto-enroll user after payment approval
+            try {
+                String uid = payment.getUserId();
+                String eid = payment.getEntityId();
+                if (payment.getEntityType() == Payment.EntityType.COURSE) {
+                    java.util.Optional<Playlist> pOpt = playlistRepository.findById(eid);
+                    String subId = pOpt.map(p -> p.getSubject() != null ? p.getSubject().getId() : null).orElse(eid);
+                    if (subId != null && !subjectEnrollmentRepository.existsByUserIdAndSubjectId(uid, subId)) {
+                        SubjectEnrollment se = new SubjectEnrollment();
+                        se.setUserId(uid);
+                        se.setSubjectId(subId);
+                        subjectEnrollmentRepository.save(se);
+                    }
+                } else if (payment.getEntityType() == Payment.EntityType.INTERNSHIP) {
+                    internshipService.enroll(uid, eid);
+                } else if (payment.getEntityType() == Payment.EntityType.COMBO) {
+                    java.util.Optional<Playlist> pOpt = playlistRepository.findById(eid);
+                    if (pOpt.isPresent()) {
+                        Playlist p = pOpt.get();
+                        if (p.getSubject() != null && !subjectEnrollmentRepository.existsByUserIdAndSubjectId(uid, p.getSubject().getId())) {
+                            SubjectEnrollment se = new SubjectEnrollment();
+                            se.setUserId(uid);
+                            se.setSubjectId(p.getSubject().getId());
+                            subjectEnrollmentRepository.save(se);
+                        }
+                        if (p.getLinkedInternshipId() != null) {
+                            internshipService.enroll(uid, p.getLinkedInternshipId());
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.error("Auto-enroll failed after payment approval: {}", e.getMessage());
+            }
         } else {
             payment.setStatus(Payment.PaymentStatus.REJECTED);
             payment.setRejectionReason(rejectionReason);

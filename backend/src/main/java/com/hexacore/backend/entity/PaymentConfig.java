@@ -59,6 +59,10 @@ public class PaymentConfig {
     @Column(name = "payment_instructions", columnDefinition = "TEXT")
     private String paymentInstructions;
 
+    @JsonProperty("payment_method")
+    @Column(name = "payment_method", length = 20)
+    private String paymentMethod = "BOTH"; // RAZORPAY, MANUAL, BOTH
+
     @JsonProperty("is_active")
     @Column(name = "is_active")
     private Boolean isActive = true;

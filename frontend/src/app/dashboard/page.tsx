@@ -65,8 +65,8 @@ export default function Dashboard() {
 
     const enrolledPlaylists = useMemo(() => {
         return playlists.filter(p => 
-            userProgress.some(up => up.playlist_id === p.id) &&
-            !subjectEnrollments.some(se => se.subject_id === p.subject_id || se.id === p.subject_id)
+            userProgress.some(up => up.playlist_id === p.id) ||
+            subjectEnrollments.some(se => se.subject_id === p.subject_id || se.id === p.subject_id)
         );
     }, [playlists, userProgress, subjectEnrollments]);
 

@@ -98,9 +98,10 @@ public class SecurityConfig {
                                                 .requestMatchers(org.springframework.http.HttpMethod.POST,
                                                                 "/api/referrals/validate", "/api/referrals/apply")
                                                 .permitAll()
-                                                // Razorpay — status check is public
+                                                // Razorpay — status check and payment config are public
                                                 .requestMatchers(org.springframework.http.HttpMethod.GET,
-                                                                "/api/payments/razorpay/status")
+                                                                "/api/payments/razorpay/status",
+                                                                "/api/payments/razorpay/payment-config")
                                                 .permitAll()
                                                 .requestMatchers("/error").permitAll()
                                                 .anyRequest().authenticated())

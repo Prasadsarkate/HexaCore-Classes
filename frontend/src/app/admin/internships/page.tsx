@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { 
     Briefcase, Plus, Pencil, Trash2, CalendarDays, Users, CheckCircle2, 
-    XCircle, Check, X, ShieldCheck, FileText, Loader2
+    XCircle, Check, X, ShieldCheck, FileText, Loader2, IndianRupee, QrCode
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,7 +14,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { 
-    getAllInternships, createInternship, updateInternship, deleteInternship, Internship 
+    getAllInternships, createInternship, updateInternship, deleteInternship, Internship,
+    saveOpsPaymentConfig, uploadPaymentQrCode, getPublicPaymentConfig
 } from '@/services/api';
 import { toast } from 'sonner';
 
@@ -40,6 +41,12 @@ export default function AdminInternshipsPage() {
         price: 0
     });
 
+    // Payment Config State
+    const [paymentConfigData, setPaymentConfigData] = useState({
+        upi_id: '', qr_image_url: '', payment_method: 'BOTH', bank_details: '', payment_instructions: ''
+    });
+    const [isUploadingQr, setIsUploadingQr] = useState(false);
+
     const fetchInternships = async () => {
         try {
             setLoading(true);
@@ -60,6 +67,18 @@ export default function AdminInternshipsPage() {
         if (internship) {
             setEditingInternship(internship);
             setFormData({ ...internship });
+            // Fetch existing payment config
+            if ((internship.price ?? 0) > 0) {
+                getPublicPaymentConfig('INTERNSHIP', internship.id).then(cfg => {
+                    if (cfg?.found) {
+                        setPaymentConfigData({
+                            upi_id: cfg.upi_id || '', qr_image_url: cfg.qr_image_url || '',
+                            payment_method: cfg.payment_method || 'BOTH',
+                            bank_details: cfg.bank_details || '', payment_instructions: cfg.payment_instructions || ''
+                        });
+                    }
+                }).catch(() => {});
+            }
         } else {
             setEditingInternship(null);
             setFormData({
@@ -75,6 +94,7 @@ export default function AdminInternshipsPage() {
                 requirements: '',
                 price: 0
             });
+            setPaymentConfigData({ upi_id: '', qr_image_url: '', payment_method: 'BOTH', bank_details: '', payment_instructions: '' });
         }
         setIsDialogOpen(true);
     };
@@ -89,10 +109,34 @@ export default function AdminInternshipsPage() {
             if (editingInternship) {
                 const updated = await updateInternship(editingInternship.id, formData);
                 setInternships(prev => prev.map(i => i.id === updated.id ? updated : i));
+                // Save payment config
+                if ((formData.price ?? 0) > 0) {
+                    try {
+                        await saveOpsPaymentConfig({
+                            entity_type: 'INTERNSHIP', entity_id: editingInternship.id,
+                            entity_name: formData.title, upi_id: paymentConfigData.upi_id,
+                            qr_image_url: paymentConfigData.qr_image_url, payment_method: paymentConfigData.payment_method,
+                            bank_details: paymentConfigData.bank_details, payment_instructions: paymentConfigData.payment_instructions,
+                            amount: formData.price, is_active: true,
+                        });
+                    } catch (e) { console.error('Payment config save failed', e); }
+                }
                 toast.success("Internship updated!");
             } else {
                 const created = await createInternship(formData);
                 setInternships(prev => [...prev, created]);
+                // Save payment config for new internship
+                if ((formData.price ?? 0) > 0 && created?.id) {
+                    try {
+                        await saveOpsPaymentConfig({
+                            entity_type: 'INTERNSHIP', entity_id: created.id,
+                            entity_name: formData.title, upi_id: paymentConfigData.upi_id,
+                            qr_image_url: paymentConfigData.qr_image_url, payment_method: paymentConfigData.payment_method,
+                            bank_details: paymentConfigData.bank_details, payment_instructions: paymentConfigData.payment_instructions,
+                            amount: formData.price, is_active: true,
+                        });
+                    } catch (e) { console.error('Payment config save failed', e); }
+                }
                 toast.success("Internship created!");
             }
             setIsDialogOpen(false);
@@ -318,6 +362,73 @@ export default function AdminInternshipsPage() {
                                 <Label className="text-xs">Offer Letter</Label>
                             </div>
                         </div>
+
+                        {/* Payment Settings (shown when price > 0) */}
+                        {(formData.price ?? 0) > 0 && (
+                            <div className="space-y-4 p-4 bg-slate-900/50 rounded-xl border border-slate-800">
+                                <div className="flex items-center gap-2">
+                                    <IndianRupee size={16} className="text-emerald-400" />
+                                    <Label className="text-sm font-bold text-white">Payment Settings</Label>
+                                </div>
+
+                                <div className="space-y-2">
+                                    <Label className="text-xs">Payment Method</Label>
+                                    <select value={paymentConfigData.payment_method}
+                                        onChange={e => setPaymentConfigData({...paymentConfigData, payment_method: e.target.value})}
+                                        className="flex h-10 w-full rounded-md border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-primary">
+                                        <option value="BOTH">Both (Razorpay + Manual)</option>
+                                        <option value="RAZORPAY">Razorpay Only (Auto)</option>
+                                        <option value="MANUAL">Manual Only</option>
+                                    </select>
+                                    <p className="text-[10px] text-slate-500">Only the selected method will show to users.</p>
+                                </div>
+
+                                {(paymentConfigData.payment_method === 'MANUAL' || paymentConfigData.payment_method === 'BOTH') && (
+                                    <>
+                                        <div className="space-y-2">
+                                            <Label className="text-xs">UPI ID</Label>
+                                            <Input value={paymentConfigData.upi_id}
+                                                onChange={e => setPaymentConfigData({...paymentConfigData, upi_id: e.target.value})}
+                                                className="bg-slate-900 border-slate-800" placeholder="yourname@upi" />
+                                        </div>
+
+                                        <div className="space-y-2">
+                                            <Label className="text-xs">QR Code Image</Label>
+                                            <div className="flex items-center gap-3">
+                                                {paymentConfigData.qr_image_url && (
+                                                    <img src={paymentConfigData.qr_image_url} alt="QR" className="w-14 h-14 rounded-lg border border-slate-700 object-contain bg-white p-0.5" />
+                                                )}
+                                                <div className="flex-1">
+                                                    <input type="file" accept="image/*" onChange={async (e) => {
+                                                        const file = e.target.files?.[0];
+                                                        if (!file) return;
+                                                        setIsUploadingQr(true);
+                                                        try {
+                                                            const result = await uploadPaymentQrCode(file);
+                                                            setPaymentConfigData(prev => ({ ...prev, qr_image_url: result.url }));
+                                                            toast.success('QR uploaded!');
+                                                        } catch (err) {
+                                                            toast.error('Upload failed');
+                                                        } finally {
+                                                            setIsUploadingQr(false);
+                                                        }
+                                                    }}
+                                                        className="w-full text-sm text-slate-300 file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-primary file:text-white file:font-bold file:text-xs cursor-pointer" />
+                                                    {isUploadingQr && <p className="text-xs text-primary mt-1"><Loader2 size={12} className="inline animate-spin mr-1" />Uploading...</p>}
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-2">
+                                            <Label className="text-xs">Bank Details (Optional)</Label>
+                                            <Textarea value={paymentConfigData.bank_details}
+                                                onChange={e => setPaymentConfigData({...paymentConfigData, bank_details: e.target.value})}
+                                                className="bg-slate-900 border-slate-800" rows={2} placeholder="Bank Name, A/C No, IFSC..." />
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+                        )}
                     </div>
 
                     <DialogFooter>

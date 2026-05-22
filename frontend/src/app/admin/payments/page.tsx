@@ -5,12 +5,12 @@ import { motion } from 'framer-motion';
 import { 
     CreditCard, Search, Filter, IndianRupee, CheckCircle2, 
     XCircle, Clock, FileText, Download, User, ArrowUpRight,
-    RefreshCw, Check, X
+    RefreshCw, Check, X, Image, ExternalLink, Settings, QrCode, Upload, Loader2, Save
 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { getAllPayments, verifyManualPayment, PaymentRecord } from '@/services/api';
+import { getAllPayments, verifyManualPayment, PaymentRecord, getOpsPaymentConfigs, saveOpsPaymentConfig, uploadPaymentQrCode } from '@/services/api';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 
@@ -20,6 +20,19 @@ export default function AdminPaymentsPage() {
     const [searchQuery, setSearchQuery] = useState('');
     const [filterStatus, setFilterStatus] = useState<'ALL' | 'VERIFIED' | 'PENDING' | 'REJECTED'>('ALL');
     const [isVerifying, setIsVerifying] = useState<string | null>(null);
+
+    // Payment Config State
+    const [activeTab, setActiveTab] = useState<'transactions' | 'settings'>('transactions');
+    const [paymentConfigs, setPaymentConfigs] = useState<any[]>([]);
+    const [configLoading, setConfigLoading] = useState(false);
+    const [editingConfig, setEditingConfig] = useState<any>(null);
+    const [newConfig, setNewConfig] = useState({
+        entity_type: 'COURSE', entity_id: '', entity_name: '',
+        upi_id: '', qr_image_url: '', bank_details: '', payment_instructions: '',
+        payment_method: 'BOTH', amount: 0, is_active: true
+    });
+    const [isUploadingQr, setIsUploadingQr] = useState(false);
+    const [isSavingConfig, setIsSavingConfig] = useState(false);
 
     const fetchPayments = async () => {
         try {
@@ -37,7 +50,54 @@ export default function AdminPaymentsPage() {
 
     useEffect(() => {
         fetchPayments();
+        fetchConfigs();
     }, []);
+
+    const fetchConfigs = async () => {
+        try {
+            setConfigLoading(true);
+            const data = await getOpsPaymentConfigs();
+            setPaymentConfigs(data);
+        } catch (error) {
+            console.error('Failed to load configs', error);
+        } finally {
+            setConfigLoading(false);
+        }
+    };
+
+    const handleSaveConfig = async (config: any) => {
+        try {
+            setIsSavingConfig(true);
+            await saveOpsPaymentConfig(config);
+            toast.success('Payment config saved!');
+            fetchConfigs();
+            setEditingConfig(null);
+            setNewConfig({ entity_type: 'COURSE', entity_id: '', entity_name: '', upi_id: '', qr_image_url: '', bank_details: '', payment_instructions: '', payment_method: 'BOTH', amount: 0, is_active: true });
+        } catch (error: any) {
+            toast.error(error.message || 'Failed to save config');
+        } finally {
+            setIsSavingConfig(false);
+        }
+    };
+
+    const handleQrUpload = async (e: React.ChangeEvent<HTMLInputElement>, target: 'new' | 'edit') => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+            setIsUploadingQr(true);
+            const result = await uploadPaymentQrCode(file);
+            if (target === 'new') {
+                setNewConfig(prev => ({ ...prev, qr_image_url: result.url }));
+            } else if (editingConfig) {
+                setEditingConfig((prev: any) => ({ ...prev, qr_image_url: result.url }));
+            }
+            toast.success('QR code uploaded!');
+        } catch (err) {
+            toast.error('Failed to upload QR code');
+        } finally {
+            setIsUploadingQr(false);
+        }
+    };
 
     const handleVerify = async (paymentId: string, approved: boolean) => {
         if (!confirm(`Are you sure you want to ${approved ? 'verify' : 'reject'} this payment?`)) return;
@@ -149,6 +209,7 @@ export default function AdminPaymentsPage() {
                 </div>
             </div>
 
+
             {/* Filters & Search */}
             <div className="flex flex-col sm:flex-row gap-4 bg-slate-900/30 p-4 rounded-2xl border border-slate-800/50">
                 <div className="relative flex-1">
@@ -248,7 +309,16 @@ export default function AdminPaymentsPage() {
                                             <div className="flex flex-col">
                                                 <span className="text-sm font-semibold text-slate-300">{payment.payment_method || 'RAZORPAY'}</span>
                                                 {payment.transaction_id && (
-                                                    <span className="text-[10px] text-slate-500 font-mono mt-0.5">{payment.transaction_id}</span>
+                                                    <span className="text-[10px] text-slate-500 font-mono mt-0.5" title={payment.transaction_id}>{payment.transaction_id}</span>
+                                                )}
+                                                {payment.screenshot_url && (
+                                                    <a href={payment.screenshot_url.startsWith('drive://') 
+                                                        ? `https://drive.google.com/file/d/${payment.screenshot_url.replace('drive://', '')}/view` 
+                                                        : payment.screenshot_url} 
+                                                        target="_blank" rel="noopener noreferrer"
+                                                        className="text-[10px] text-primary hover:text-primary/80 font-bold mt-1 flex items-center gap-1">
+                                                        <Image size={10} /> View Screenshot <ExternalLink size={8} />
+                                                    </a>
                                                 )}
                                             </div>
                                         </td>
@@ -291,3 +361,4 @@ export default function AdminPaymentsPage() {
         </div>
     );
 }
+

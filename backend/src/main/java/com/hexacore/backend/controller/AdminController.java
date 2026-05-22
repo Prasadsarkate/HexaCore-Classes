@@ -27,7 +27,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.HashMap;
 import java.util.List;
@@ -73,6 +75,7 @@ class OpsAdminControllerCompat {
     private final SubjectEnrollmentRepository subjectEnrollmentRepository;
     private final InternshipEnrollmentRepository internshipEnrollmentRepository;
     private final PaymentService paymentService;
+    private final com.hexacore.backend.service.GoogleDriveService googleDriveService;
     private final CertificateRepository certificateRepository;
     private final UserRepository userRepository;
     private final EmailService emailService;
@@ -151,5 +154,18 @@ class OpsAdminControllerCompat {
                 payload.getOrDefault("start_date", "TBD"),
                 payload.getOrDefault("duration", "TBD"));
         return ResponseEntity.ok(Map.of("message", "Offer letter sent successfully"));
+    }
+
+    /** POST /api/ops-admin/payment-configs/upload-qr — Upload QR code image for a payment config */
+    @PostMapping("/payment-configs/upload-qr")
+    public ResponseEntity<?> uploadQrCode(@RequestParam("file") MultipartFile file) {
+        try {
+            var driveFile = googleDriveService.uploadPdf(file);
+            String fileId = driveFile.getGoogleFileId();
+            String driveUrl = "https://drive.google.com/uc?export=view&id=" + fileId;
+            return ResponseEntity.ok(Map.of("url", driveUrl, "file_id", fileId));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
     }
 }

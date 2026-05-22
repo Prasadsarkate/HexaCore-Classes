@@ -11,8 +11,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ArrowLeft, Plus, Edit, Trash2, Video, PlayCircle, Sparkles, Award, IndianRupee, Link as LinkIcon } from 'lucide-react';
-import { getManagedPlaylists, createPlaylist, updatePlaylist, deletePlaylist, getSubjects, createSubject, toggleSubjectBundle, getInstructors, getAllInternships, Internship } from '@/services/api';
+import { ArrowLeft, Plus, Edit, Trash2, Video, PlayCircle, Sparkles, Award, IndianRupee, Link as LinkIcon, QrCode, Upload, Loader2 } from 'lucide-react';
+import { getManagedPlaylists, createPlaylist, updatePlaylist, deletePlaylist, getSubjects, createSubject, toggleSubjectBundle, getInstructors, getAllInternships, Internship, saveOpsPaymentConfig, uploadPaymentQrCode, getPublicPaymentConfig } from '@/services/api';
 import type { Playlist, Subject, CourseType } from '@/types/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/hooks/use-toast';
@@ -64,6 +64,12 @@ export default function AdminPlaylists() {
     linked_internship_id: '',
     combo_price: 0,
   });
+
+  // Payment Config State (shown in playlist form)
+  const [paymentConfigData, setPaymentConfigData] = useState({
+    upi_id: '', qr_image_url: '', payment_method: 'BOTH', bank_details: '', payment_instructions: ''
+  });
+  const [isUploadingQr, setIsUploadingQr] = useState(false);
 
   const [instructors, setInstructors] = useState<{ id: string; full_name?: string | null; username: string }[]>([]);
 
@@ -154,6 +160,30 @@ export default function AdminPlaylists() {
         title: 'Success',
         description: editingPlaylist ? 'Playlist updated successfully' : 'Playlist created successfully',
       });
+
+      // Auto-save PaymentConfig if course is paid and UPI/method set
+      if (formData.course_type === 'paid') {
+        try {
+          const entityId = editingPlaylist ? editingPlaylist.id : (result as any)?.id;
+          if (entityId) {
+            await saveOpsPaymentConfig({
+              entity_type: 'COURSE',
+              entity_id: formData.subject_id,
+              entity_name: formData.title,
+              upi_id: paymentConfigData.upi_id,
+              qr_image_url: paymentConfigData.qr_image_url,
+              payment_method: paymentConfigData.payment_method,
+              bank_details: paymentConfigData.bank_details,
+              payment_instructions: paymentConfigData.payment_instructions,
+              amount: formData.price,
+              is_active: true,
+            });
+          }
+        } catch (e) {
+          console.error('Failed to save payment config', e);
+        }
+      }
+
       setIsDialogOpen(false);
       resetForm();
       loadData();
@@ -197,6 +227,18 @@ export default function AdminPlaylists() {
       linked_internship_id: playlist.linked_internship_id || '',
       combo_price: playlist.combo_price || 0,
     });
+    // Fetch existing payment config for this subject
+    if (playlist.course_type === 'paid' && playlist.subject_id) {
+      getPublicPaymentConfig('COURSE', playlist.subject_id).then(cfg => {
+        if (cfg?.found) {
+          setPaymentConfigData({
+            upi_id: cfg.upi_id || '', qr_image_url: cfg.qr_image_url || '',
+            payment_method: cfg.payment_method || 'BOTH',
+            bank_details: cfg.bank_details || '', payment_instructions: cfg.payment_instructions || ''
+          });
+        }
+      }).catch(() => {});
+    }
     setIsDialogOpen(true);
   };
 
@@ -215,6 +257,7 @@ export default function AdminPlaylists() {
       linked_internship_id: '',
       combo_price: 0,
     });
+    setPaymentConfigData({ upi_id: '', qr_image_url: '', payment_method: 'BOTH', bank_details: '', payment_instructions: '' });
   };
 
   const handleCreateSubject = async (e: React.FormEvent) => {
@@ -584,6 +627,85 @@ export default function AdminPlaylists() {
                   <p className="text-[11px] text-slate-500">
                     Instructors only see and edit playlists they own. Legacy playlists without an owner are Super Admin only.
                   </p>
+                </div>
+              )}
+
+              {formData.course_type === 'paid' && (
+                <div className="space-y-4 pt-4 border-t border-slate-800">
+                  <div className="flex items-center gap-2 mb-2">
+                    <IndianRupee size={18} className="text-emerald-400" />
+                    <Label className="text-base text-white">Payment Settings</Label>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Payment Method</Label>
+                    <Select
+                      value={paymentConfigData.payment_method}
+                      onValueChange={(v) => setPaymentConfigData({ ...paymentConfigData, payment_method: v })}
+                    >
+                      <SelectTrigger className="rounded-[1.25rem] bg-slate-800 border-slate-700 text-white">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="BOTH">Both (Razorpay + Manual)</SelectItem>
+                        <SelectItem value="RAZORPAY">Razorpay Only (Auto)</SelectItem>
+                        <SelectItem value="MANUAL">Manual Only</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <p className="text-[11px] text-slate-500">Only the selected method will show to users during purchase.</p>
+                  </div>
+
+                  {(paymentConfigData.payment_method === 'MANUAL' || paymentConfigData.payment_method === 'BOTH') && (
+                    <>
+                      <div className="space-y-2">
+                        <Label>UPI ID</Label>
+                        <Input
+                          value={paymentConfigData.upi_id}
+                          onChange={(e) => setPaymentConfigData({ ...paymentConfigData, upi_id: e.target.value })}
+                          className="rounded-[1.25rem] bg-slate-800 border-slate-700 text-white placeholder:text-slate-500"
+                          placeholder="yourname@upi"
+                        />
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label>QR Code Image</Label>
+                        <div className="flex items-center gap-3">
+                          {paymentConfigData.qr_image_url && (
+                            <img src={paymentConfigData.qr_image_url} alt="QR" className="w-16 h-16 rounded-lg border border-slate-700 object-contain bg-white p-1" />
+                          )}
+                          <div className="flex-1">
+                            <input type="file" accept="image/*" onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              setIsUploadingQr(true);
+                              try {
+                                const result = await uploadPaymentQrCode(file);
+                                setPaymentConfigData(prev => ({ ...prev, qr_image_url: result.url }));
+                                toast({ title: 'QR uploaded!' });
+                              } catch (err) {
+                                toast({ title: 'Upload failed', variant: 'destructive' });
+                              } finally {
+                                setIsUploadingQr(false);
+                              }
+                            }}
+                              className="w-full text-sm text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:bg-primary file:text-white file:font-bold file:text-xs cursor-pointer" />
+                            {isUploadingQr && <p className="text-xs text-primary mt-1"><Loader2 size={12} className="inline animate-spin mr-1" />Uploading...</p>}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label>Bank Details (Optional)</Label>
+                        <Textarea
+                          value={paymentConfigData.bank_details}
+                          onChange={(e) => setPaymentConfigData({ ...paymentConfigData, bank_details: e.target.value })}
+                          className="rounded-[1.25rem] bg-slate-800 border-slate-700 text-white placeholder:text-slate-500"
+                          rows={2}
+                          placeholder="Bank Name, A/C No, IFSC..."
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 

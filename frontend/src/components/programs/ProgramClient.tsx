@@ -1,17 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { useAuth } from "@/contexts/AuthContext";
-import { enrollSubject, unenrollSubject, sendOtp, getAssetUrl, createRazorpayOrder, verifyRazorpayPayment, validateDiscountCode, updateProfile, getAllInternships, enrollInternship } from "@/services/api";
+import { enrollSubject, unenrollSubject, sendOtp, getAssetUrl, createRazorpayOrder, verifyRazorpayPayment, validateDiscountCode, updateProfile, getAllInternships, enrollInternship, freeEnrollWithCoupon, submitManualPayment, getRazorpayStatus, getPublicPaymentConfig } from "@/services/api";
+import type { PublicPaymentConfig } from "@/services/api";
 import type { Subject, Playlist, Internship } from "@/types/types";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, BookOpen, Clock, Loader2, Sparkles, Layers, ArrowRight, AlertCircle, IndianRupee, Tag, Award, ShieldCheck, Check } from "lucide-react";
+import { ArrowLeft, BookOpen, Clock, Loader2, Sparkles, Layers, ArrowRight, AlertCircle, IndianRupee, Tag, Award, ShieldCheck, Check, CreditCard, Upload, Briefcase } from "lucide-react";
 import CourseCard from "@/components/common/CourseCard";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
@@ -51,6 +52,17 @@ export default function ProgramClient({ subject, playlists, subjectEnrollments, 
     const [enrollFormType, setEnrollFormType] = useState<"free" | "paid" | null>(null);
     const [isEnrollFormSubmitting, setIsEnrollFormSubmitting] = useState(false);
 
+    // Payment modal state
+    const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+    const [paymentStep, setPaymentStep] = useState<'choose' | 'manual'>('choose');
+    const [manualScreenshot, setManualScreenshot] = useState<File | null>(null);
+    const [manualTransactionId, setManualTransactionId] = useState('');
+    const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+    const [paymentConfig, setPaymentConfig] = useState<PublicPaymentConfig | null>(null);
+    const [manualFullName, setManualFullName] = useState('');
+    const [manualPhone, setManualPhone] = useState('');
+    const [manualEmail, setManualEmail] = useState('');
+
     const isEnrolled = subjectEnrollments.some(e => e.subject_id === subject.id || e.id === subject.id);
 
     // Determine if any playlist in this program is paid
@@ -59,7 +71,7 @@ export default function ProgramClient({ subject, playlists, subjectEnrollments, 
     const totalPrice = paidPlaylists.reduce((s, p) => s + (p.price || 0), 0);
     const hasCertificate = playlists.some(p => p.has_certificate);
 
-    import { useEffect } from "react";
+
     useEffect(() => {
         const fetchInternship = async () => {
             const linkedId = paidPlaylists[0]?.linked_internship_id;
@@ -153,6 +165,80 @@ export default function ProgramClient({ subject, playlists, subjectEnrollments, 
             }
         } catch { toast({ title: 'Error', description: 'Failed to validate code', variant: 'destructive' }); }
         finally { setIsValidatingCode(false); }
+    };
+
+    // Check if 100% free coupon applied
+    const isFreeWithCoupon = discountResult?.valid && discountResult?.final_amount === 0;
+
+    // Free enrollment with coupon
+    const handleFreeEnroll = async () => {
+        if (!user) { navigate.push('/login?from=' + window.location.pathname); return; }
+        setIsPaymentLoading(true);
+        try {
+            let entityType = 'COURSE';
+            let entityId = paidPlaylists[0]?.id || subject.id;
+            if (selectedPackage === 'combo') entityType = 'COMBO';
+            else if (selectedPackage === 'internship' && linkedInternship) {
+                entityType = 'INTERNSHIP';
+                entityId = linkedInternship.id;
+            }
+            await freeEnrollWithCoupon({
+                user_id: user.id,
+                entity_id: entityId,
+                entity_type: entityType,
+                discount_code: discountCode,
+            });
+            toast({ title: '🎉 Enrolled for FREE!', description: `Coupon ${discountCode} applied successfully!` });
+            if (selectedPackage === 'course' || selectedPackage === 'combo') {
+                setSubjectEnrollments([...subjectEnrollments, { subject_id: subject.id, id: subject.id }]);
+            }
+        } catch (e: any) {
+            toast({ title: 'Error', description: e.message || 'Failed to enroll', variant: 'destructive' });
+        } finally { setIsPaymentLoading(false); }
+    };
+
+    // Manual payment submission
+    const handleManualPayment = async () => {
+        if (!user || !manualScreenshot) return;
+        setIsProcessingPayment(true);
+        try {
+            let entityType = 'COURSE';
+            let entityId = paidPlaylists[0]?.id || subject.id;
+            let amountToPay = totalPrice;
+            if (selectedPackage === 'combo') {
+                entityType = 'COMBO';
+                amountToPay = paidPlaylists[0]?.combo_price || totalPrice;
+            } else if (selectedPackage === 'internship' && linkedInternship) {
+                entityType = 'INTERNSHIP';
+                entityId = linkedInternship.id;
+                amountToPay = linkedInternship.price || 0;
+            }
+            if (discountResult?.valid && discountResult.final_amount != null) {
+                amountToPay = discountResult.final_amount;
+            }
+            const formData = new FormData();
+            formData.append('screenshot', manualScreenshot);
+            formData.append('user_id', user.id);
+            formData.append('entity_id', entityId);
+            formData.append('entity_type', entityType);
+            formData.append('amount', amountToPay.toString());
+            formData.append('user_name', manualFullName || (user as any).full_name || user.email || '');
+            formData.append('user_email', manualEmail || user.email || '');
+            formData.append('full_name', manualFullName);
+            formData.append('phone', manualPhone);
+            formData.append('transaction_id', manualTransactionId);
+            if (discountResult?.valid) formData.append('discount_code', discountCode);
+            await submitManualPayment(formData);
+            toast({ title: '📋 Payment Submitted!', description: 'Your payment is under review. You will get access once verified by admin.' });
+            setIsPaymentModalOpen(false);
+            setManualScreenshot(null);
+            setManualTransactionId('');
+            setPaymentStep('choose');
+        } catch (e: any) {
+            toast({ title: 'Submission Failed', description: e.message || 'Failed to submit', variant: 'destructive' });
+        } finally {
+            setIsProcessingPayment(false);
+        }
     };
 
     // Razorpay checkout
@@ -359,17 +445,31 @@ export default function ProgramClient({ subject, playlists, subjectEnrollments, 
                                             {isValidatingCode ? <Loader2 size={14} className="animate-spin" /> : 'Apply'}
                                         </Button>
                                     </div>
-                                    <Button onClick={() => {
-                                        if (!user) { navigate.push('/login?from=' + window.location.pathname); return; }
-                                        setEnrollFormName(user.full_name || "");
-                                        setEnrollFormPhone(user.phone || "");
-                                        setEnrollFormType("paid");
-                                        setIsEnrollFormOpen(true);
-                                    }} disabled={isPaymentLoading}
-                                        className="w-full h-12 rounded-2xl font-black text-base bg-gradient-to-r from-primary to-blue-600 shadow-xl shadow-primary/20 hover:shadow-primary/40 active:scale-95 transition-all mt-4">
-                                        {isPaymentLoading ? <><Loader2 className="animate-spin mr-2" size={18} /> Processing...</> : <><ShieldCheck size={16} className="mr-2" /> Buy Now — ₹{discountResult?.valid ? discountResult.final_amount?.toFixed(0) : (selectedPackage === "combo" ? paidPlaylists[0]?.combo_price : selectedPackage === "internship" ? linkedInternship?.price : totalPrice)}</>}
-                                    </Button>
-                                    <p className="text-[10px] text-slate-500 font-medium">Secured by Razorpay • Instant access after payment</p>
+                                    {/* Buy button */}
+                                    {isFreeWithCoupon ? (
+                                        <Button onClick={() => {
+                                            if (!user) { navigate.push('/login?from=' + window.location.pathname); return; }
+                                            setEnrollFormName(user.full_name || "");
+                                            setEnrollFormPhone(user.phone || "");
+                                            setEnrollFormType("free");
+                                            setIsEnrollFormOpen(true);
+                                        }} disabled={isPaymentLoading}
+                                            className="w-full h-12 rounded-2xl font-black text-base bg-gradient-to-r from-emerald-500 to-green-600 shadow-xl shadow-emerald-500/20 hover:shadow-emerald-500/40 active:scale-95 transition-all mt-4">
+                                            {isPaymentLoading ? <><Loader2 className="animate-spin mr-2" size={18} /> Enrolling...</> : <><Sparkles size={16} className="mr-2" /> Enroll for FREE</>}
+                                        </Button>
+                                    ) : (
+                                        <Button onClick={() => {
+                                            if (!user) { navigate.push('/login?from=' + window.location.pathname); return; }
+                                            setEnrollFormName(user.full_name || "");
+                                            setEnrollFormPhone(user.phone || "");
+                                            setEnrollFormType("paid");
+                                            setIsEnrollFormOpen(true);
+                                        }} disabled={isPaymentLoading}
+                                            className="w-full h-12 rounded-2xl font-black text-base bg-gradient-to-r from-primary to-blue-600 shadow-xl shadow-primary/20 hover:shadow-primary/40 active:scale-95 transition-all mt-4">
+                                            {isPaymentLoading ? <><Loader2 className="animate-spin mr-2" size={18} /> Processing...</> : <><ShieldCheck size={16} className="mr-2" /> Buy Now — ₹{discountResult?.valid ? discountResult.final_amount?.toFixed(0) : (selectedPackage === "combo" ? paidPlaylists[0]?.combo_price : selectedPackage === "internship" ? linkedInternship?.price : totalPrice)}</>}
+                                        </Button>
+                                    )}
+                                    <p className="text-[10px] text-slate-500 font-medium">Razorpay + Manual Payment • Instant access after payment</p>
                                 </>
                             ) : (
                                 <>
@@ -603,9 +703,19 @@ export default function ProgramClient({ subject, playlists, subjectEnrollments, 
                                 }
                                 setIsEnrollFormOpen(false);
                                 if (enrollFormType === "free") {
-                                    triggerOtp("enroll");
+                                    if (isFreeWithCoupon) {
+                                        handleFreeEnroll();
+                                    } else {
+                                        triggerOtp("enroll");
+                                    }
                                 } else if (enrollFormType === "paid") {
-                                    handleBuyNow(true);
+                                    setIsPaymentModalOpen(true);
+                                    setPaymentStep('choose');
+                                    getPublicPaymentConfig('COURSE', subject?.id || '').then(cfg => setPaymentConfig(cfg)).catch(() => {});
+                                    if (user) {
+                                        setManualFullName((user as any).full_name || '');
+                                        setManualEmail(user.email || '');
+                                    }
                                 }
                             } catch (err: any) {
                                 toast({ title: "Error", description: err.message || "Failed to update profile", variant: "destructive" });
@@ -617,6 +727,124 @@ export default function ProgramClient({ subject, playlists, subjectEnrollments, 
                         Proceed to {enrollFormType === "paid" ? "Payment" : "Enrollment"}
                     </Button>
                 </div>
+            </DialogContent>
+        </Dialog>
+
+        {/* ═══ PAYMENT METHOD MODAL ═══ */}
+        <Dialog open={isPaymentModalOpen} onOpenChange={setIsPaymentModalOpen}>
+            <DialogContent className="rounded-[2rem] bg-slate-900 border border-slate-800 text-white max-w-md p-6 overflow-hidden">
+                <div className="absolute top-0 right-0 w-32 h-32 bg-primary/10 rounded-full blur-2xl -translate-y-1/2 translate-x-1/2 -z-10" />
+
+                {paymentStep === 'choose' && (
+                    <div className="flex flex-col items-center text-center space-y-4 pt-2">
+                        <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center text-primary border border-primary/20">
+                            <CreditCard size={28} />
+                        </div>
+                        <div className="space-y-1">
+                            <DialogTitle className="text-xl font-black tracking-tight text-white">Choose Payment Method</DialogTitle>
+                            <p className="text-xs text-slate-400 font-medium">
+                                Pay <span className="text-white font-bold">₹{discountResult?.valid ? discountResult.final_amount?.toFixed(0) : (selectedPackage === "combo" ? paidPlaylists[0]?.combo_price : selectedPackage === "internship" ? linkedInternship?.price : totalPrice)}</span> for <span className="text-primary font-bold">{subject.name}{selectedPackage === 'combo' ? ' + Internship' : selectedPackage === 'internship' ? ' Internship' : ''}</span>
+                            </p>
+                            {discountResult?.valid && (
+                                <p className="text-[10px] text-emerald-400 font-bold">Coupon {discountCode} applied — {discountResult.discount_type === 'PERCENTAGE' ? `${discountResult.discount_value}% OFF` : `₹${discountResult.discount_amount} OFF`}</p>
+                            )}
+                        </div>
+
+                        <div className="w-full space-y-3 pt-2">
+                            {(!paymentConfig || paymentConfig.payment_method !== 'MANUAL') && (
+                            <Button onClick={handleBuyNow} disabled={isPaymentLoading}
+                                className="w-full h-14 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold flex items-center justify-center gap-3 shadow-lg shadow-blue-500/20 transition-all">
+                                {isPaymentLoading ? <Loader2 size={18} className="animate-spin" /> : <IndianRupee size={18} />}
+                                Pay Online (Razorpay)
+                            </Button>
+                            )}
+
+                            {(!paymentConfig || paymentConfig.payment_method !== 'RAZORPAY') && (
+                            <Button onClick={() => setPaymentStep('manual')}
+                                className="w-full h-14 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold flex items-center justify-center gap-3 transition-all">
+                                <Upload size={18} />
+                                Manual Payment (Screenshot)
+                            </Button>
+                            )}
+
+                            <Button variant="ghost" onClick={() => setIsPaymentModalOpen(false)}
+                                className="w-full h-11 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/50 font-bold text-xs">
+                                Cancel
+                            </Button>
+                        </div>
+                    </div>
+                )}
+
+                {paymentStep === 'manual' && (
+                    <div className="flex flex-col items-center text-center space-y-4 pt-2">
+                        <div className="w-14 h-14 bg-amber-500/10 rounded-2xl flex items-center justify-center text-amber-400 border border-amber-500/20">
+                            <Upload size={28} />
+                        </div>
+                        <div className="space-y-1">
+                            <DialogTitle className="text-xl font-black tracking-tight text-white">Manual Payment</DialogTitle>
+                            <p className="text-xs text-slate-400 font-medium">
+                                Transfer <span className="text-white font-bold">₹{discountResult?.valid ? discountResult.final_amount?.toFixed(0) : (selectedPackage === "combo" ? paidPlaylists[0]?.combo_price : selectedPackage === "internship" ? linkedInternship?.price : totalPrice)}</span> via UPI/Bank and upload screenshot
+                            </p>
+                        </div>
+
+                        <div className="w-full bg-slate-800/50 border border-slate-700 rounded-xl p-4 text-left space-y-2">
+                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Payment Details</p>
+                            <p className="text-sm text-white font-bold">UPI: {paymentConfig?.upi_id || 'hexacore@upi'}</p>
+                            <p className="text-[10px] text-slate-400">Or contact admin for bank details</p>
+                            {paymentConfig?.qr_image_url && (
+                                <div className="w-full flex justify-center">
+                                    <img src={paymentConfig.qr_image_url} alt="Payment QR Code" className="w-48 h-48 rounded-xl border border-slate-700 object-contain bg-white p-2" />
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="w-full text-left space-y-2">
+                            <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 ml-1">Full Name <span className="text-amber-400">(will appear on certificate)</span></label>
+                            <Input value={manualFullName} onChange={e => setManualFullName(e.target.value)}
+                                placeholder="Enter your full name"
+                                className="h-11 rounded-xl bg-slate-800/80 border-slate-700/50 text-white text-sm font-bold" />
+                        </div>
+
+                        <div className="w-full text-left space-y-2">
+                            <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 ml-1">Phone Number</label>
+                            <Input value={manualPhone} onChange={e => setManualPhone(e.target.value)}
+                                placeholder="+91 9876543210"
+                                className="h-11 rounded-xl bg-slate-800/80 border-slate-700/50 text-white text-sm font-bold" />
+                        </div>
+
+                        <div className="w-full text-left space-y-2">
+                            <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 ml-1">Email</label>
+                            <Input value={manualEmail} onChange={e => setManualEmail(e.target.value)}
+                                placeholder="your@email.com"
+                                className="h-11 rounded-xl bg-slate-800/80 border-slate-700/50 text-white text-sm font-bold" />
+                        </div>
+
+                        <div className="w-full text-left space-y-2">
+                            <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 ml-1">Transaction / Reference ID</label>
+                            <Input value={manualTransactionId} onChange={e => setManualTransactionId(e.target.value)}
+                                placeholder="Enter your UPI/Bank reference ID"
+                                className="h-11 rounded-xl bg-slate-800/80 border-slate-700/50 text-white text-sm font-bold" />
+                        </div>
+
+                        <div className="w-full text-left space-y-2">
+                            <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 ml-1">Upload Screenshot</label>
+                            <input type="file" accept="image/*" onChange={e => setManualScreenshot(e.target.files?.[0] || null)}
+                                className="w-full text-sm text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:bg-primary file:text-white file:font-bold file:text-xs cursor-pointer" />
+                            {manualScreenshot && <p className="text-xs text-emerald-400 font-bold">✓ {manualScreenshot.name}</p>}
+                        </div>
+
+                        <div className="w-full space-y-2 pt-2">
+                            <Button disabled={!manualScreenshot || !manualTransactionId.trim() || !manualFullName.trim() || !manualPhone.trim() || isProcessingPayment} onClick={handleManualPayment}
+                                className="w-full h-12 rounded-xl bg-primary font-bold">
+                                {isProcessingPayment ? <><Loader2 size={16} className="animate-spin mr-2" /> Uploading...</> : 'Submit for Verification'}
+                            </Button>
+                            <Button variant="ghost" onClick={() => setPaymentStep('choose')}
+                                className="w-full h-11 rounded-xl text-slate-400 hover:text-white font-bold text-xs">
+                                ← Back
+                            </Button>
+                        </div>
+                    </div>
+                )}
             </DialogContent>
         </Dialog>
     </div>

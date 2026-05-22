@@ -1,6 +1,6 @@
 "use client";
 import { useRouter, usePathname } from "next/navigation";
-import { PlayCircle, User, Award, CheckCircle, Clock, IndianRupee } from 'lucide-react';
+import { PlayCircle, User, Award, CheckCircle, Clock, IndianRupee, Package } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,7 @@ export default function CourseCard({ playlist, subject, isEnrolled }: CourseCard
 
     const isFree = !playlist.price || playlist.price === 0;
     const isPaid = playlist.course_type === 'paid' || (!isFree);
+    const hasCombo = !!(playlist.linked_internship_id && playlist.combo_price);
 
     const formatDuration = (seconds: number) => {
         const hours = Math.floor(seconds / 3600);
@@ -125,6 +126,16 @@ export default function CourseCard({ playlist, subject, isEnrolled }: CourseCard
                     </div>
                 )}
 
+                {/* Combo Badge */}
+                {hasCombo && (
+                    <div className="absolute top-3 right-3 z-20">
+                        <Badge className="bg-violet-500/90 backdrop-blur-sm text-white hover:bg-violet-600 border-0 shadow-lg px-2 py-0.5 flex items-center gap-1">
+                            <Package size={10} strokeWidth={3} />
+                            <span className="text-[10px] font-bold uppercase tracking-tighter">Combo</span>
+                        </Badge>
+                    </div>
+                )}
+
                 {/* Play Icon Overlay */}
                 <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-300 scale-90 group-hover:scale-100">
                     <div className="p-3.5 bg-white/20 backdrop-blur-md rounded-2xl shadow-2xl border border-white/30">
@@ -177,6 +188,11 @@ export default function CourseCard({ playlist, subject, isEnrolled }: CourseCard
                 >
                     {isEnrolled ? "Go to Course" : isPaid ? `Enroll — ₹${playlist.price}` : "Enroll Free"}
                 </Button>
+                {hasCombo && (
+                    <p className="text-center text-[10px] font-bold text-violet-500 mt-1.5">
+                        🔥 Combo with Internship — ₹{playlist.combo_price}
+                    </p>
+                )}
             </div>
         </Card>
     );

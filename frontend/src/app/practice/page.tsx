@@ -126,7 +126,7 @@ export default function Practice() {
                                     </div>
 
                                     <div className="space-y-2">
-                                        <h3 className="text-xl font-black text-slate-900 group-hover:text-primary transition-colors">{test.title}</h3>
+                                        <h3 className="text-xl font-black text-slate-900 dark:text-white group-hover:text-primary transition-colors">{test.title}</h3>
                                         <p className="text-sm text-slate-500 line-clamp-2 font-medium">{test.description}</p>
                                     </div>
 

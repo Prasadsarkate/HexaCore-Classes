@@ -164,8 +164,8 @@ export default function CourseCatalogClient({ initialSubjects, initialPlaylists,
 
     const enrolledPlaylists = useMemo(() => {
         const list = playlists.filter(p => 
-            userProgress.some(up => up.playlist_id === p.id) &&
-            !subjectEnrollments.some(se => se.subject_id === p.subject_id || se.id === p.subject_id)
+            userProgress.some(up => up.playlist_id === p.id) ||
+            subjectEnrollments.some(se => se.subject_id === p.subject_id || se.id === p.subject_id)
         );
         // Sort by ID descending (Newest first)
         list.sort((a, b) => (b.id > a.id ? 1 : -1));

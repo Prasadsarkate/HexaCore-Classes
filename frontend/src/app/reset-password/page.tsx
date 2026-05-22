@@ -10,7 +10,7 @@ export default function ResetPassword() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary via-primary/90 to-primary/80 p-4">
-      <Card className="w-full max-w-md glass-card border-0 shadow-2xl">
+      <Card className="w-full max-w-md glass-card-dark border border-white/10 shadow-2xl">
         <CardHeader className="text-center">
           <CardTitle>Reset Password</CardTitle>
         </CardHeader>

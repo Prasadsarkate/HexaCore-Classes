@@ -2,12 +2,18 @@ package com.hexacore.backend.controller;
 
 import com.hexacore.backend.entity.DiscountCode;
 import com.hexacore.backend.entity.Payment;
+import com.hexacore.backend.entity.PaymentConfig;
 import com.hexacore.backend.entity.Playlist;
+import com.hexacore.backend.entity.SubjectEnrollment;
 import com.hexacore.backend.entity.User;
 import com.hexacore.backend.repository.DiscountCodeRepository;
+import com.hexacore.backend.repository.PaymentConfigRepository;
 import com.hexacore.backend.repository.PaymentRepository;
 import com.hexacore.backend.repository.PlaylistRepository;
+import com.hexacore.backend.repository.SubjectEnrollmentRepository;
 import com.hexacore.backend.repository.UserRepository;
+import com.hexacore.backend.service.GoogleDriveService;
+import com.hexacore.backend.service.InternshipService;
 import com.hexacore.backend.service.RazorpayService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -26,6 +32,42 @@ public class RazorpayController {
     private final PaymentRepository paymentRepository;
     private final PlaylistRepository playlistRepository;
     private final UserRepository userRepository;
+    private final SubjectEnrollmentRepository subjectEnrollmentRepository;
+    private final InternshipService internshipService;
+    private final GoogleDriveService googleDriveService;
+    private final PaymentConfigRepository paymentConfigRepository;
+
+    /** GET /api/payments/razorpay/payment-config?entity_type=COURSE&entity_id={id}
+     *  Public endpoint — returns UPI ID, QR image, payment method etc. for a specific entity. */
+    @GetMapping("/payment-config")
+    public ResponseEntity<?> getPaymentConfig(
+            @RequestParam("entity_type") String entityType,
+            @RequestParam("entity_id") String entityId) {
+        try {
+            Payment.EntityType type = Payment.EntityType.valueOf(entityType.toUpperCase());
+            Optional<PaymentConfig> configOpt = paymentConfigRepository.findByEntityTypeAndEntityId(type, entityId);
+            if (configOpt.isEmpty() && type == Payment.EntityType.COMBO) {
+                configOpt = paymentConfigRepository.findByEntityTypeAndEntityId(Payment.EntityType.COURSE, entityId);
+            }
+            Map<String, Object> result = new LinkedHashMap<>();
+            if (configOpt.isPresent()) {
+                PaymentConfig config = configOpt.get();
+                result.put("found", true);
+                result.put("upi_id", config.getUpiId());
+                result.put("qr_image_url", config.getQrImageUrl());
+                result.put("bank_details", config.getBankDetails());
+                result.put("payment_instructions", config.getPaymentInstructions());
+                result.put("payment_method", config.getPaymentMethod() != null ? config.getPaymentMethod() : "BOTH");
+                result.put("amount", config.getAmount());
+            } else {
+                result.put("found", false);
+                result.put("payment_method", "BOTH");
+            }
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
 
     /** GET /api/payments/razorpay/status — Check if Razorpay is configured. */
     @GetMapping("/status")
@@ -200,11 +242,47 @@ public class RazorpayController {
         payment.setStatus(Payment.PaymentStatus.VERIFIED);
         payment.setPaymentMethod("FREE_COUPON");
         payment.setTransactionId("FREE-" + System.currentTimeMillis());
-        payment.setUserName(user != null ? (user.getFullName() != null ? user.getFullName() : user.getUsername()) : null);
-        payment.setUserEmail(user != null ? user.getEmail() : null);
+        String customName = body.get("user_name");
+        String customEmail = body.get("user_email");
+        String customPhone = body.get("user_phone");
+
+        payment.setUserName(customName != null && !customName.trim().isEmpty() ? customName.trim() : (user != null ? (user.getFullName() != null ? user.getFullName() : user.getUsername()) : null));
+        payment.setUserEmail(customEmail != null && !customEmail.trim().isEmpty() ? customEmail.trim() : (user != null ? user.getEmail() : null));
+        payment.setUserPhone(customPhone != null && !customPhone.trim().isEmpty() ? customPhone.trim() : (user != null ? user.getPhone() : null));
         payment.setVerifiedAt(LocalDateTime.now());
 
         paymentRepository.save(payment);
+
+        // Auto-enroll based on entity type
+        try {
+            if (entityType == Payment.EntityType.COURSE) {
+                Playlist playlist = playlistRepository.findById(entityId).orElse(null);
+                String subId = playlist != null && playlist.getSubject() != null ? playlist.getSubject().getId() : entityId;
+                if (subId != null && !subjectEnrollmentRepository.existsByUserIdAndSubjectId(userId, subId)) {
+                    SubjectEnrollment se = new SubjectEnrollment();
+                    se.setUserId(userId);
+                    se.setSubjectId(subId);
+                    subjectEnrollmentRepository.save(se);
+                }
+            } else if (entityType == Payment.EntityType.INTERNSHIP) {
+                internshipService.enroll(userId, entityId);
+            } else if (entityType == Payment.EntityType.COMBO) {
+                Playlist playlist = playlistRepository.findById(entityId).orElse(null);
+                if (playlist != null) {
+                    if (playlist.getSubject() != null && !subjectEnrollmentRepository.existsByUserIdAndSubjectId(userId, playlist.getSubject().getId())) {
+                        SubjectEnrollment se = new SubjectEnrollment();
+                        se.setUserId(userId);
+                        se.setSubjectId(playlist.getSubject().getId());
+                        subjectEnrollmentRepository.save(se);
+                    }
+                    if (playlist.getLinkedInternshipId() != null) {
+                        internshipService.enroll(userId, playlist.getLinkedInternshipId());
+                    }
+                }
+            }
+        } catch (Exception e) {
+            // Log but don't fail the payment
+        }
 
         // Increment coupon usage
         code.setCurrentUses((code.getCurrentUses() != null ? code.getCurrentUses() : 0) + 1);
@@ -216,6 +294,79 @@ public class RazorpayController {
             "payment_id", payment.getId(),
             "amount", 0
         ));
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    //  MANUAL PAYMENT SUBMISSION
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * POST /api/payments/razorpay/submit-manual
+     * Submit a manual payment with screenshot uploaded to Google Drive.
+     */
+    @PostMapping("/submit-manual")
+    public ResponseEntity<?> submitManualPayment(
+            @RequestParam("screenshot") org.springframework.web.multipart.MultipartFile screenshot,
+            @RequestParam("user_id") String userId,
+            @RequestParam("entity_id") String entityId,
+            @RequestParam(value = "entity_type", defaultValue = "COURSE") String entityTypeStr,
+            @RequestParam("amount") String amountStr,
+            @RequestParam(value = "user_name", required = false) String userName,
+            @RequestParam(value = "user_email", required = false) String userEmail,
+            @RequestParam(value = "user_phone", required = false) String userPhone,
+            @RequestParam(value = "transaction_id", required = false) String transactionId,
+            @RequestParam(value = "discount_code", required = false) String discountCodeParam) {
+        try {
+            if (screenshot == null || screenshot.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Screenshot is required"));
+            }
+
+            // Upload screenshot to Google Drive
+            com.hexacore.backend.entity.DriveFile driveFile = googleDriveService.uploadPdf(screenshot);
+            String screenshotUrl = "drive://" + driveFile.getGoogleFileId();
+
+            Payment.EntityType entityType = Payment.EntityType.COURSE;
+            try {
+                entityType = Payment.EntityType.valueOf(entityTypeStr.toUpperCase());
+            } catch (IllegalArgumentException ignored) {}
+
+            double amount = Double.parseDouble(amountStr);
+
+            // Get user info if not provided
+            if (userName == null || userEmail == null || userPhone == null) {
+                User user = userRepository.findById(userId).orElse(null);
+                if (user != null) {
+                    if (userName == null) userName = user.getFullName() != null ? user.getFullName() : user.getUsername();
+                    if (userEmail == null) userEmail = user.getEmail();
+                    if (userPhone == null) userPhone = user.getPhone();
+                }
+            }
+
+            Payment payment = new Payment();
+            payment.setUserId(userId);
+            payment.setEntityType(entityType);
+            payment.setEntityId(entityId);
+            payment.setAmount(amount);
+            payment.setOriginalAmount(amount);
+            payment.setPaymentMethod("MANUAL");
+            payment.setTransactionId(transactionId);
+            payment.setScreenshotUrl(screenshotUrl);
+            payment.setStatus(Payment.PaymentStatus.PENDING);
+            payment.setUserName(userName);
+            payment.setUserEmail(userEmail);
+            payment.setUserPhone(userPhone);
+            payment.setDiscountCode(discountCodeParam);
+
+            paymentRepository.save(payment);
+
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Payment submitted for verification",
+                "payment_id", payment.getId()
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
     }
 }
 

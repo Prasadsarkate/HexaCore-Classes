@@ -367,12 +367,25 @@ export default function SuperAdminDashboard() {
                                                 <div className="min-w-0">
                                                     <p className="text-sm font-bold text-white">{p.user_name || 'Unknown User'}</p>
                                                     <p className="text-[10px] text-slate-500">{p.user_email} · {p.payment_method || 'N/A'} · {new Date(p.created_at).toLocaleDateString('en-IN')}</p>
+                                                    {p.transaction_id && (
+                                                        <p className="text-[10px] text-blue-400 font-mono mt-0.5">Ref: {p.transaction_id}</p>
+                                                    )}
+                                                    <p className="text-[10px] text-slate-600 mt-0.5">{p.entity_type} · ID: {p.entity_id?.substring(0, 8)}...</p>
                                                 </div>
                                             </div>
                                             <div className="flex items-center gap-3">
                                                 <div className="text-right">
                                                     <p className="text-lg font-black text-white">₹{(p.amount || 0).toLocaleString()}</p>
                                                     {p.discount_code && <p className="text-[10px] text-purple-400 font-bold">🎟 {p.discount_code}</p>}
+                                                    {p.screenshot_url && (
+                                                        <a href={p.screenshot_url.startsWith('drive://') 
+                                                            ? `https://drive.google.com/file/d/${p.screenshot_url.replace('drive://', '')}/view` 
+                                                            : p.screenshot_url}
+                                                            target="_blank" rel="noopener noreferrer"
+                                                            className="text-[10px] text-primary hover:underline font-bold flex items-center gap-1 justify-end mt-1">
+                                                            📷 View Screenshot
+                                                        </a>
+                                                    )}
                                                 </div>
                                                 {p.status === 'PENDING' && (
                                                     <div className="flex gap-2">

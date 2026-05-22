@@ -241,14 +241,14 @@ export default function Community() {
             </div>
 
             <div className="flex justify-center gap-4 shrink-0">
-              <div className="glass-card border border-white/10 px-6 py-5 rounded-[2rem] min-w-[160px] text-center md:text-left hover:-translate-y-1 transition-transform duration-300">
+              <div className="glass-card-dark border border-white/10 px-6 py-5 rounded-[2rem] min-w-[160px] text-center md:text-left hover:-translate-y-1 transition-transform duration-300">
                 <div className="flex items-center justify-center md:justify-start gap-2 mb-3 text-slate-300">
                   <MessagesSquare size={16} className="text-blue-400" />
                   <span className="text-[10px] font-black uppercase tracking-widest">Discussions</span>
                 </div>
                 <p className="text-white text-4xl font-black">{isLoading ? "..." : doubts.length > 1000 ? `${(doubts.length / 1000).toFixed(1)}k+` : doubts.length}</p>
               </div>
-              <div className="glass-card border border-white/10 px-6 py-5 rounded-[2rem] min-w-[160px] text-center md:text-left hover:-translate-y-1 transition-transform duration-300">
+              <div className="glass-card-dark border border-white/10 px-6 py-5 rounded-[2rem] min-w-[160px] text-center md:text-left hover:-translate-y-1 transition-transform duration-300">
                 <div className="flex items-center justify-center md:justify-start gap-2 mb-3 text-slate-300">
                   <Users size={16} className="text-emerald-400" />
                   <span className="text-[10px] font-black uppercase tracking-widest">Contributors</span>

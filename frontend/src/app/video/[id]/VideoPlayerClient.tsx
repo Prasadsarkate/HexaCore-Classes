@@ -4,9 +4,8 @@ import { useRouter, usePathname, useParams, useSearchParams } from "next/navigat
 import Link from "next/link";
 import { useState, useEffect, useRef } from 'react';
 import PageMeta from '@/components/common/PageMeta';
-import { getAssetUrl } from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
-import { getVideoById, updateVideoProgress, getPlaylistVideos } from '@/services/api';
+import { getVideoById, updateVideoProgress, getPlaylistVideos, getPlaylistById, getSubjectEnrollments, getAssetUrl } from '@/services/api';
 import type { Video } from '@/types/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -44,7 +43,7 @@ export default function VideoPlayerClient() {
   const id = params?.id as string;
   const searchParams = useSearchParams();
   const navigate = useRouter();
-  const { profile } = useAuth();
+  const { profile, loading: authLoading } = useAuth();
   const { toast } = useToast();
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerRef = useRef<any>(null);
@@ -89,11 +88,12 @@ export default function VideoPlayerClient() {
   };
 
   useEffect(() => {
+    if (authLoading) return;
     const activeId = getValidId();
     if (activeId && activeId !== 'id') {
       loadVideo(activeId);
     }
-  }, [id]);
+  }, [id, authLoading]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -124,11 +124,35 @@ export default function VideoPlayerClient() {
     try {
       const videoData = await getVideoById(activeId);
       if (videoData) {
-        setVideo(videoData);
         if (videoData.playlist_id) {
+          const playlistData = await getPlaylistById(videoData.playlist_id);
+          if (playlistData) {
+            const isPaidCourse = playlistData.course_type === 'paid' && playlistData.price && playlistData.price > 0;
+            if (isPaidCourse) {
+              const userId = profile?.id;
+              const enrollments = userId ? await getSubjectEnrollments(userId) : [];
+              const isEnrolled = !!userId && enrollments.some((e: any) => 
+                e.subject_id === playlistData.subject_id || 
+                e.subjectId === playlistData.subject_id || 
+                e.id === playlistData.subject_id || 
+                e.subject_id === playlistData.subject?.id || 
+                e.subjectId === playlistData.subject?.id
+              );
+              if (!isEnrolled) {
+                toast({
+                  title: "Enrollment Required",
+                  description: "Please enroll in this course to watch the video lectures.",
+                  variant: "destructive"
+                });
+                navigate.push(`/playlist/${videoData.playlist_id}`);
+                return;
+              }
+            }
+          }
           const videos = await getPlaylistVideos(videoData.playlist_id);
           setPlaylistVideos(videos);
         }
+        setVideo(videoData);
       }
     } catch (err) {
       setVideoError(true);

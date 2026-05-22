@@ -2,6 +2,7 @@ package com.hexacore.backend.controller;
 
 import com.hexacore.backend.entity.*;
 import com.hexacore.backend.repository.*;
+import com.hexacore.backend.service.InternshipService;
 import com.hexacore.backend.service.PlaylistService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -33,6 +34,8 @@ public class SuperAdminController {
     private final PlaylistService playlistService;
     private final PaymentRepository paymentRepository;
     private final DiscountCodeRepository discountCodeRepository;
+    private final SubjectEnrollmentRepository subjectEnrollmentRepository;
+    private final InternshipService internshipService;
 
     // ─── User Management (Super Admin exclusive) ────────────────────
 
@@ -248,6 +251,39 @@ public class SuperAdminController {
             payment.setVerifiedBy(body.get("verified_by"));
             payment.setVerifiedAt(LocalDateTime.now());
             paymentRepository.save(payment);
+
+            // Auto-enroll user after payment approval
+            try {
+                String uid = payment.getUserId();
+                String eid = payment.getEntityId();
+                if (payment.getEntityType() == Payment.EntityType.COURSE) {
+                    Optional<Playlist> pOpt = playlistRepository.findById(eid);
+                    String subId = pOpt.map(p -> p.getSubject() != null ? p.getSubject().getId() : null).orElse(eid);
+                    if (subId != null && !subjectEnrollmentRepository.existsByUserIdAndSubjectId(uid, subId)) {
+                        SubjectEnrollment se = new SubjectEnrollment();
+                        se.setUserId(uid);
+                        se.setSubjectId(subId);
+                        subjectEnrollmentRepository.save(se);
+                    }
+                } else if (payment.getEntityType() == Payment.EntityType.INTERNSHIP) {
+                    internshipService.enroll(uid, eid);
+                } else if (payment.getEntityType() == Payment.EntityType.COMBO) {
+                    Optional<Playlist> pOpt = playlistRepository.findById(eid);
+                    if (pOpt.isPresent()) {
+                        Playlist p = pOpt.get();
+                        if (p.getSubject() != null && !subjectEnrollmentRepository.existsByUserIdAndSubjectId(uid, p.getSubject().getId())) {
+                            SubjectEnrollment se = new SubjectEnrollment();
+                            se.setUserId(uid);
+                            se.setSubjectId(p.getSubject().getId());
+                            subjectEnrollmentRepository.save(se);
+                        }
+                        if (p.getLinkedInternshipId() != null) {
+                            internshipService.enroll(uid, p.getLinkedInternshipId());
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+
             return ResponseEntity.ok(Map.of("message", "Payment approved", "status", "VERIFIED"));
         }).orElse(ResponseEntity.notFound().build());
     }

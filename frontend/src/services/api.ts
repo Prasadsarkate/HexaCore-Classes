@@ -1372,6 +1372,33 @@ export async function getRazorpayStatus(): Promise<{ configured: boolean; key_id
   return fetchAPI('/payments/razorpay/status');
 }
 
+export interface PublicPaymentConfig {
+  found: boolean;
+  upi_id?: string;
+  qr_image_url?: string;
+  bank_details?: string;
+  payment_instructions?: string;
+  payment_method: 'RAZORPAY' | 'MANUAL' | 'BOTH';
+  amount?: number;
+}
+
+export async function getPublicPaymentConfig(entityType: string, entityId: string): Promise<PublicPaymentConfig> {
+  return fetchAPI<PublicPaymentConfig>(`/payments/razorpay/payment-config?entity_type=${entityType}&entity_id=${entityId}`);
+}
+
+export async function uploadPaymentQrCode(file: File): Promise<{ url: string; file_id: string }> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const token = localStorage.getItem('token');
+  const res = await fetch(`${API_BASE_URL}/ops-admin/payment-configs/upload-qr`, {
+    method: 'POST',
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: formData,
+  });
+  if (!res.ok) throw new Error('Failed to upload QR code');
+  return res.json();
+}
+
 export async function createRazorpayOrder(data: {
   user_id: string;
   user_name: string;
@@ -1412,10 +1439,12 @@ export interface PaymentRecord {
   entity_type: string;
   entity_id: string;
   amount: number;
+  original_amount?: number;
   payment_method: string;
   transaction_id: string;
   status: 'PENDING' | 'VERIFIED' | 'REJECTED';
   screenshot_url?: string;
+  discount_code?: string;
   created_at: string;
   verified_at?: string;
   verified_by?: string;
@@ -1676,10 +1705,33 @@ export async function freeEnrollWithCoupon(data: {
     entity_id: string;
     entity_type: string;
     discount_code: string;
+    user_name?: string;
+    user_email?: string;
+    user_phone?: string;
 }): Promise<any> {
     return fetchAPI<any>('/payments/razorpay/free-enroll', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data)
     });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  MANUAL PAYMENT SUBMISSION (with screenshot upload)
+// ═══════════════════════════════════════════════════════════════
+
+export async function submitManualPayment(formData: FormData): Promise<any> {
+    const url = `${API_BASE_URL}/payments/razorpay/submit-manual`;
+    const response = await fetch(url, {
+        method: 'POST',
+        credentials: 'include',
+        mode: 'cors',
+        body: formData,
+        // No Content-Type header — browser sets multipart/form-data boundary automatically
+    });
+    if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to submit payment');
+    }
+    return response.json();
 }

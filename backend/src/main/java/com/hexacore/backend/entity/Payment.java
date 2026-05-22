@@ -64,6 +64,10 @@ public class Payment {
     @Column(name = "user_email")
     private String userEmail;
 
+    @JsonProperty("user_phone")
+    @Column(name = "user_phone")
+    private String userPhone;
+
     @JsonProperty("rejection_reason")
     @Column(name = "rejection_reason", columnDefinition = "TEXT")
     private String rejectionReason;
